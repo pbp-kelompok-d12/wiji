@@ -1,5 +1,7 @@
 from rest_framework.exceptions import PermissionDenied
-
+from collections.abc import Mapping
+from django.db.models.deletion import ProtectedError
+from .permissions import boleh_mengelola_hasil
 from lands.models import Lahan
 from .forms import HasilMandiriForm
 
@@ -87,7 +89,7 @@ def daftar_hasil(request):
         hasil.save()
 
         return Response(
-            DetailHasilPemeriksaanSerializer(hasil).data,
+            DetailHasilPemeriksaanSerializer(hasil, context={"request": request},).data,
             status=201,
         )
 
@@ -112,21 +114,78 @@ def daftar_hasil(request):
     return Response(serializer.data)
 
 
-@api_view(["GET"])
+@api_view(["GET", "PATCH", "DELETE"])
 @authentication_classes(API_AUTH)
 @permission_classes([IsPemilik | IsPetugas | IsAdminWiji])
 def detail_hasil(request, hasil_id):
-    queryset = hasil_yang_bisa_dibaca(
-        request.user,
-    ).prefetch_related(
-        "nutrient_measurements",
-        "contaminant_findings__kontaminan",
+    if request.method == "GET":
+        queryset = hasil_yang_bisa_dibaca(request.user).prefetch_related(
+            "nutrient_measurements",
+            "contaminant_findings__kontaminan",
+        )
+        hasil = get_object_or_404(queryset, pk=hasil_id)
+        return Response(
+            DetailHasilPemeriksaanSerializer(
+                hasil, context={"request": request},
+            ).data,
+        )
+
+    if not request.user.is_owner:
+        raise PermissionDenied(
+            "Hanya pemilik lahan yang dapat mengubah atau menghapus hasil mandiri."
+        )
+
+    hasil = get_object_or_404(
+        HasilPemeriksaan.objects.select_related("lahan"),
+        pk=hasil_id,
+        lahan__owner=request.user,
+        lahan__diarsipkan=False,
+        asal=HasilPemeriksaan.Asal.MANDIRI,
     )
 
-    hasil = get_object_or_404(queryset, pk=hasil_id)
+    if not boleh_mengelola_hasil(request.user, hasil):
+        return Response(
+            {"detail": "Hasil sudah digunakan dalam rencana pengelolaan."},
+            status=409,
+        )
 
-    serializer = DetailHasilPemeriksaanSerializer(hasil)
-    return Response(serializer.data)
+    if request.method == "DELETE":
+        try:
+            hasil.delete()
+        except ProtectedError:
+            return Response(
+                {"detail": "Hasil masih digunakan dalam rekomendasi atau data terkait."},
+                status=409,
+            )
+        return Response(status=204)
+
+    if not isinstance(request.data, Mapping):
+        raise serializers.ValidationError(
+            {"detail": "Kirim data hasil dalam bentuk objek JSON."}
+        )
+
+    # PATCH mengisi field yang absen dengan nilai saat ini.
+    # Field yang boleh berubah mengikuti daftar field form web.
+    form_awal = HasilMandiriForm(instance=hasil)
+    data = {
+        field: request.data.get(field, form_awal.initial.get(field))
+        for field in form_awal.fields
+    }
+    form = HasilMandiriForm(data=data, instance=hasil)
+
+    if not form.is_valid():
+        errors = {
+            ("non_field_errors" if field == "__all__" else field): list(pesan)
+            for field, pesan in form.errors.items()
+        }
+        raise serializers.ValidationError(errors)
+
+    hasil = form.save()
+    return Response(
+        DetailHasilPemeriksaanSerializer(
+            hasil, context={"request": request},
+        ).data,
+    )
 
 
 @api_view(["GET"])

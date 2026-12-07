@@ -237,7 +237,7 @@ class HasilAPITests(APITestCase):
             (self.url_daftar, ["put", "patch", "delete"]),
             (
                 self.url_detail(self.mandiri),
-                ["post", "put", "patch", "delete"],
+                ["post", "put"],
             ),
         ]
 
@@ -454,5 +454,48 @@ class HasilAPITests(APITestCase):
         self.client.force_login(self.petugas)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 403)
+
+    def test_patch_mandiri_mempertahankan_field_yang_tidak_dikirim(self):
+        self.client.force_login(self.pemilik)
+
+        response = self.client.patch(
+            self.url_detail(self.mandiri),
+            {
+                "sumber": "Lab uji",
+                "ph": "7.25",
+                "lahan": str(self.lahan_lain.pk),
+                "asal": "wiji",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.mandiri.refresh_from_db()
+        self.assertEqual(response.data["ph"], "7.25")
+        self.assertEqual(self.mandiri.tanggal_pemeriksaan, date(2026, 1, 1))
+        self.assertEqual(self.mandiri.lahan_id, self.lahan.pk)
+        self.assertEqual(self.mandiri.asal, "mandiri")
+        self.assertTrue(response.data["boleh_ubah_mandiri"])
+
+    def test_ubah_dan_hapus_hasil_orang_lain_ditolak(self):
+        self.client.force_login(self.pemilik)
+        url = self.url_detail(self.hasil_lain)
+
+        response = self.client.patch(url, {"ph": "7"}, format="json")
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.client.delete(url).status_code, 404)
+        self.assertTrue(
+            HasilPemeriksaan.objects.filter(pk=self.hasil_lain.pk).exists()
+        )
+
+    def test_pemilik_bisa_hapus_hasil_mandiri(self):
+        self.client.force_login(self.pemilik)
+
+        response = self.client.delete(self.url_detail(self.mandiri))
+
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(
+            HasilPemeriksaan.objects.filter(pk=self.mandiri.pk).exists()
+        )
 
     

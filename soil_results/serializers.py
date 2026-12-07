@@ -1,5 +1,5 @@
 from rest_framework import serializers
-
+from .permissions import boleh_mengelola_hasil
 from .models import (
     ContaminantFinding,
     HasilPemeriksaan,
@@ -89,6 +89,16 @@ class DetailHasilPemeriksaanSerializer(HasilPemeriksaanSerializer):
     )
     ada_dokumen = serializers.SerializerMethodField()
 
+    boleh_ubah_mandiri = serializers.SerializerMethodField()
+
+    def get_boleh_ubah_mandiri(self, obj):
+        request = self.context.get("request")
+        return (
+            request is not None
+            and obj.asal == HasilPemeriksaan.Asal.MANDIRI
+            and boleh_mengelola_hasil(request.user, obj)
+        )
+    
     def get_ada_dokumen(self, obj):
         return bool(obj.dokumen_laboratorium)
 
@@ -107,5 +117,6 @@ class DetailHasilPemeriksaanSerializer(HasilPemeriksaanSerializer):
             "nutrient_measurements",
             "contaminant_findings",
             "ada_dokumen",
+            "boleh_ubah_mandiri",
         ]
         read_only_fields = fields
