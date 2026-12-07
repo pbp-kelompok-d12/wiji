@@ -564,4 +564,79 @@ class HasilAPITests(APITestCase):
         self.assertEqual(respons.status_code, 403)
         self.assertEqual(self.draf.nutrient_measurements.count(), 1)
 
+    def test_pilihan_jenis_kontaminan_memakai_referensi(self):
+        self.client.force_login(self.pemilik)
+        jenis = self.mandiri.contaminant_findings.get().kontaminan
+
+        response = self.client.get(reverse("soil_results_api:jenis_kontaminan"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn({"id": jenis.pk, "nama": jenis.nama}, response.data)
+
+    def test_pemilik_bisa_tambah_ubah_dan_hapus_temuan(self):
+        self.client.force_login(self.pemilik)
+        jenis = ContaminantType.objects.create(nama="Kadmium API")
+        url_tambah = reverse(
+            "soil_results_api:tambah_kontaminan", args=[self.mandiri.pk],
+        )
+
+        response = self.client.post(
+            url_tambah,
+            {
+                "kontaminan": jenis.pk,
+                "status": "terdeteksi",
+                "nilai": "0.25",
+                "satuan": "mg/kg",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        temuan_id = response.data["id"]
+        url_kelola = reverse(
+            "soil_results_api:kelola_kontaminan", args=[temuan_id],
+        )
+
+        response = self.client.patch(
+            url_kelola, {"status": "tidak_terdeteksi"}, format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("nilai", response.data)
+
+        response = self.client.patch(
+            url_kelola,
+            {"status": "tidak_terdeteksi", "nilai": None},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIsNone(response.data["nilai"])
+        self.assertEqual(response.data["kontaminan"], jenis.pk)
+
+        self.assertEqual(self.client.delete(url_kelola).status_code, 204)
+        self.assertFalse(ContaminantFinding.objects.filter(pk=temuan_id).exists())
+
+    def test_jenis_kontaminan_duplikat_ditolak(self):
+        self.client.force_login(self.pemilik)
+        temuan = self.mandiri.contaminant_findings.get()
+        url = reverse(
+            "soil_results_api:tambah_kontaminan", args=[self.mandiri.pk],
+        )
+
+        response = self.client.post(
+            url,
+            {"kontaminan": temuan.kontaminan_id, "status": "tidak_terdeteksi"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("kontaminan", response.data)
+        self.assertEqual(self.mandiri.contaminant_findings.count(), 1)
+
+    def test_temuan_milik_orang_lain_tidak_bisa_dihapus(self):
+        self.client.force_login(self.orang_lain)
+        temuan = self.mandiri.contaminant_findings.get()
+        url = reverse("soil_results_api:kelola_kontaminan", args=[temuan.pk])
+
+        self.assertEqual(self.client.delete(url).status_code, 404)
+        self.assertTrue(ContaminantFinding.objects.filter(pk=temuan.pk).exists())
+
     

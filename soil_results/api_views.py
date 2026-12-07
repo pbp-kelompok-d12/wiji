@@ -3,10 +3,11 @@ from collections.abc import Mapping
 from django.db.models.deletion import ProtectedError
 from .permissions import boleh_mengelola_hasil
 from lands.models import Lahan
-from .forms import HasilMandiriForm
-from .forms import HasilMandiriForm, NutrientMeasurementForm
-from .models import HasilPemeriksaan, NutrientMeasurement
+from .forms import HasilMandiriForm, NutrientMeasurementForm, ContaminantFindingForm
+from .models import HasilPemeriksaan, NutrientMeasurement, ContaminantFinding
 from .permissions import boleh_mengelola_hasil, pastikan_boleh_mengelola
+from django.db import IntegrityError, transaction
+from core.models import ContaminantType
 
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
@@ -28,6 +29,7 @@ from .serializers import (
     DetailHasilPemeriksaanSerializer,
     HasilPemeriksaanSerializer,
     NutrientMeasurementSerializer,
+    ContaminantFindingSerializer,
 )
 from .views import hasil_yang_bisa_dibaca
 
@@ -273,3 +275,87 @@ def kelola_unsur_hara(request, pengukuran_id):
     _validasi_form_pengukuran(form)
 
     return Response(NutrientMeasurementSerializer(form.save()).data)
+
+@api_view(["GET"])
+@authentication_classes(API_AUTH)
+@permission_classes([IsPemilik | IsPetugas])
+def jenis_kontaminan(request):
+    pilihan = ContaminantType.objects.order_by("nama", "pk").values("id", "nama")
+    return Response(list(pilihan))
+
+
+def _simpan_temuan_kontaminan(form):
+    _validasi_form_pengukuran(form)
+
+    try:
+        with transaction.atomic():
+            return form.save()
+    except IntegrityError:
+        # Form sudah mengecek duplikat. Constraint database menangani
+        # dua permintaan yang mencoba menyimpan jenis yang sama bersamaan.
+        temuan = form.instance
+        duplikat = ContaminantFinding.objects.filter(
+            hasil_id=temuan.hasil_id,
+            kontaminan_id=temuan.kontaminan_id,
+        ).exclude(pk=temuan.pk)
+        if duplikat.exists():
+            raise serializers.ValidationError({
+                "kontaminan": ["Kontaminan ini sudah dicatat pada hasil tersebut."]
+            })
+        raise
+
+
+@api_view(["POST"])
+@authentication_classes(API_AUTH)
+@permission_classes([IsPemilik | IsPetugas])
+def tambah_kontaminan(request, hasil_id):
+    hasil = get_object_or_404(
+        hasil_yang_bisa_dibaca(request.user),
+        pk=hasil_id,
+    )
+    pastikan_boleh_mengelola(request.user, hasil)
+
+    if not isinstance(request.data, Mapping):
+        raise serializers.ValidationError(
+            {"detail": "Kirim temuan dalam bentuk objek JSON."}
+        )
+
+    form = ContaminantFindingForm(data=request.data, hasil=hasil)
+    temuan = _simpan_temuan_kontaminan(form)
+    return Response(ContaminantFindingSerializer(temuan).data, status=201)
+
+
+@api_view(["PATCH", "DELETE"])
+@authentication_classes(API_AUTH)
+@permission_classes([IsPemilik | IsPetugas])
+def kelola_kontaminan(request, temuan_id):
+    temuan = get_object_or_404(
+        ContaminantFinding.objects.select_related(
+            "hasil__lahan", "hasil__pesanan", "kontaminan",
+        ),
+        pk=temuan_id,
+        hasil__in=hasil_yang_bisa_dibaca(request.user),
+    )
+    pastikan_boleh_mengelola(request.user, temuan.hasil)
+
+    if request.method == "DELETE":
+        temuan.delete()
+        return Response(status=204)
+
+    if not isinstance(request.data, Mapping):
+        raise serializers.ValidationError(
+            {"detail": "Kirim temuan dalam bentuk objek JSON."}
+        )
+
+    form_awal = ContaminantFindingForm(hasil=temuan.hasil, instance=temuan)
+    data = {
+        field: request.data.get(field, form_awal.initial.get(field))
+        for field in form_awal.fields
+    }
+    form = ContaminantFindingForm(
+        data=data,
+        hasil=temuan.hasil,
+        instance=temuan,
+    )
+    temuan = _simpan_temuan_kontaminan(form)
+    return Response(ContaminantFindingSerializer(temuan).data)

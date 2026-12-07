@@ -30,4 +30,19 @@ urlpatterns = [
         api_views.kelola_unsur_hara,
         name="kelola_unsur_hara",
     ),
+    path(
+        "hasil/jenis-kontaminan/",
+        api_views.jenis_kontaminan,
+        name="jenis_kontaminan",
+    ),
+    path(
+        "hasil/<int:hasil_id>/kontaminan/",
+        api_views.tambah_kontaminan,
+        name="tambah_kontaminan",
+    ),
+    path(
+        "kontaminan/<int:temuan_id>/",
+        api_views.kelola_kontaminan,
+        name="kelola_kontaminan",
+    ),
 ]
