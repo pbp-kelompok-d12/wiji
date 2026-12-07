@@ -88,8 +88,16 @@ class DetailHasilPemeriksaanSerializer(HasilPemeriksaanSerializer):
         read_only=True,
     )
     ada_dokumen = serializers.SerializerMethodField()
-
     boleh_ubah_mandiri = serializers.SerializerMethodField()
+    boleh_kelola_draf = serializers.SerializerMethodField()
+
+    def get_boleh_kelola_draf(self, obj):
+        request = self.context.get("request")
+        return (
+            request is not None
+            and obj.asal == HasilPemeriksaan.Asal.WIJI
+            and boleh_mengelola_hasil(request.user, obj)
+        )
 
     def get_boleh_ubah_mandiri(self, obj):
         request = self.context.get("request")
@@ -118,5 +126,6 @@ class DetailHasilPemeriksaanSerializer(HasilPemeriksaanSerializer):
             "contaminant_findings",
             "ada_dokumen",
             "boleh_ubah_mandiri",
+            "boleh_kelola_draf",
         ]
         read_only_fields = fields

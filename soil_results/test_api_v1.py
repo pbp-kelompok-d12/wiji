@@ -639,4 +639,68 @@ class HasilAPITests(APITestCase):
         self.assertEqual(self.client.delete(url).status_code, 404)
         self.assertTrue(ContaminantFinding.objects.filter(pk=temuan.pk).exists())
 
+    def test_petugas_bisa_buat_dan_lanjutkan_draf(self):
+        self.client.force_login(self.petugas)
+        pesanan_id = self.draf.pesanan_id
+        self.draf.delete()
+        url = reverse("soil_results_api:simpan_draf_petugas", args=[pesanan_id])
+
+        response = self.client.post(
+            url,
+            {"tanggal_pemeriksaan": "2026-01-02", "ph": "6.50"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        hasil_id = response.data["id"]
+        self.assertEqual(response.data["status_hasil"], "draf")
+        self.assertTrue(response.data["boleh_kelola_draf"])
+
+        response = self.client.post(url, {"tekstur": "Lempung"}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["id"], hasil_id)
+        self.assertEqual(response.data["ph"], "6.50")
+        self.assertEqual(response.data["tekstur"], "Lempung")
+
+        self.client.force_login(self.pemilik)
+        hasil = HasilPemeriksaan.objects.get(pk=hasil_id)
+        self.assertEqual(self.client.get(self.url_detail(hasil)).status_code, 404)
+
+    def test_petugas_lain_tidak_bisa_mengisi_atau_finalisasi(self):
+        self.client.force_login(self.petugas_lain)
+        url_draf = reverse(
+            "soil_results_api:simpan_draf_petugas", args=[self.draf.pesanan_id],
+        )
+        url_final = reverse("soil_results_api:finalisasi_hasil", args=[self.draf.pk])
+
+        self.assertEqual(self.client.post(url_draf, {}, format="json").status_code, 404)
+        self.assertEqual(self.client.post(url_final, {}, format="json").status_code, 404)
+
+    def test_finalisasi_memeriksa_data_dan_menyelesaikan_pesanan(self):
+        self.client.force_login(self.petugas)
+        url = reverse("soil_results_api:finalisasi_hasil", args=[self.draf.pk])
+        pesanan = self.draf.pesanan
+
+        response = self.client.post(url, {}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.draf.refresh_from_db()
+        pesanan.refresh_from_db()
+        self.assertEqual(self.draf.status_hasil, "draf")
+        self.assertEqual(pesanan.status, "diproses")
+
+        self.draf.ph = "6.50"
+        self.draf.kelembapan = "30"
+        self.draf.bahan_organik = "2"
+        self.draf.tekstur = "Lempung"
+        self.draf.save()
+
+        response = self.client.post(url, {}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["status_hasil"], "final")
+        self.assertFalse(response.data["boleh_kelola_draf"])
+        pesanan.refresh_from_db()
+        self.assertEqual(pesanan.status, "selesai")
+        self.assertTrue(pesanan.riwayat.filter(status_sesudah="selesai").exists())
+
+        self.client.force_login(self.pemilik)
+        self.assertEqual(self.client.get(self.url_detail(self.draf)).status_code, 200)
     

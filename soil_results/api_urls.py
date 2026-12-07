@@ -45,4 +45,14 @@ urlpatterns = [
         api_views.kelola_kontaminan,
         name="kelola_kontaminan",
     ),
+    path(
+        "tugas/<int:pesanan_id>/hasil/",
+        api_views.simpan_draf_petugas,
+        name="simpan_draf_petugas",
+    ),
+    path(
+        "hasil/<int:hasil_id>/finalisasi/",
+        api_views.finalisasi_hasil,
+        name="finalisasi_hasil",
+    ),
 ]
