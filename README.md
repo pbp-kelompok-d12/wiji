@@ -114,7 +114,7 @@ Autentikasi dengan peran (pemilik, petugas, admin), dashboard sesuai peran, tamp
 
 ## Teknologi
 
-Django 5.2, SQLite, Tailwind CSS (CDN), HTMX, Leaflet (peta), Pillow (foto), WhiteNoise (file statis).
+Django 5.2, PostgreSQL (PWS) dan SQLite (lokal), Tailwind CSS (CDN), HTMX, Leaflet (peta), Pillow (foto), WhiteNoise (file statis).
 
 ## Menjalankan Secara Lokal
 
@@ -155,6 +155,8 @@ Deployment otomatis lewat GitHub Actions (`.github/workflows/deploy.yml`) ke PWS
 3. Workflow membaca alamat PWS dari secret repositori `PWS_URL` (Settings, Secrets and variables, Actions). Kalau secret kosong, job berhenti dengan pesan yang jelas.
 
 Migrasi database (termasuk 53 tanaman awal, tujuan pengelolaan, dan jenis pemeriksaan) berjalan lewat `python manage.py migrate`. File statis disajikan WhiteNoise, foto lahan disajikan Django lewat `/media/`.
+
+Di PWS, data disimpan di PostgreSQL (schema `tugas_kelompok`) supaya akun dan data nggak hilang tiap deploy. Django pindah ke PostgreSQL kalau environment variable `DB_HOST` diisi, lalu membaca `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, dan `SCHEMA` (sama seperti Tutorial 1). Di lokal dan di GitHub Actions `DB_HOST` kosong, jadi tetap pakai SQLite.
 
 ## Struktur Proyek
 
