@@ -96,12 +96,30 @@ TEMPLATES = [
 WSGI_APPLICATION = 'config.wsgi.application'
 
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+# Di PWS pakai PostgreSQL. SQLite di sana ikut kehapus tiap deploy (container-nya dibikin ulang),
+# jadi semua akun dan data ilang. Kredensialnya diisi di env var PWS, sama kayak Tutorial 1.
+# Lokal sama CI nggak ngisi DB_HOST, jadi tetap SQLite.
+if os.environ.get('DB_HOST'):
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': os.environ.get('DB_NAME'),
+            'USER': os.environ.get('DB_USER'),
+            'PASSWORD': os.environ.get('DB_PASSWORD'),
+            'HOST': os.environ.get('DB_HOST'),
+            'PORT': os.environ.get('DB_PORT'),
+            'OPTIONS': {
+                'options': f"-c search_path={os.environ.get('SCHEMA', 'tugas_kelompok')}",
+            },
+        }
     }
-}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
+    }
 
 
 # User punya kolom role. Jangan diganti lagi setelah migrasi pertama.
