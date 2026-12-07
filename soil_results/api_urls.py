@@ -20,4 +20,14 @@ urlpatterns = [
         api_views.pilihan_lahan,
         name="pilihan_lahan",
     ),
+    path(
+        "hasil/<int:hasil_id>/unsur-hara/",
+        api_views.tambah_unsur_hara,
+        name="tambah_unsur_hara",
+    ),
+    path(
+        "unsur-hara/<int:pengukuran_id>/",
+        api_views.kelola_unsur_hara,
+        name="kelola_unsur_hara",
+    ),
 ]

@@ -4,6 +4,9 @@ from django.db.models.deletion import ProtectedError
 from .permissions import boleh_mengelola_hasil
 from lands.models import Lahan
 from .forms import HasilMandiriForm
+from .forms import HasilMandiriForm, NutrientMeasurementForm
+from .models import HasilPemeriksaan, NutrientMeasurement
+from .permissions import boleh_mengelola_hasil, pastikan_boleh_mengelola
 
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
@@ -24,6 +27,7 @@ from .models import HasilPemeriksaan
 from .serializers import (
     DetailHasilPemeriksaanSerializer,
     HasilPemeriksaanSerializer,
+    NutrientMeasurementSerializer,
 )
 from .views import hasil_yang_bisa_dibaca
 
@@ -204,3 +208,68 @@ def pilihan_lahan(request):
         }
         for lahan in lahan_list
     ])
+
+def _validasi_form_pengukuran(form):
+    if not form.is_valid():
+        raise serializers.ValidationError({
+            "non_field_errors" if field == "__all__" else field: list(pesan)
+            for field, pesan in form.errors.items()
+        })
+
+
+@api_view(["POST"])
+@authentication_classes(API_AUTH)
+@permission_classes([IsPemilik | IsPetugas])
+def tambah_unsur_hara(request, hasil_id):
+    hasil = get_object_or_404(
+        hasil_yang_bisa_dibaca(request.user),
+        pk=hasil_id,
+    )
+    pastikan_boleh_mengelola(request.user, hasil)
+
+    if not isinstance(request.data, Mapping):
+        raise serializers.ValidationError(
+            {"detail": "Kirim data pengukuran dalam bentuk objek JSON."}
+        )
+
+    form = NutrientMeasurementForm(data=request.data)
+    _validasi_form_pengukuran(form)
+
+    pengukuran = form.save(commit=False)
+    pengukuran.hasil = hasil
+    pengukuran.save()
+
+    return Response(NutrientMeasurementSerializer(pengukuran).data, status=201)
+
+
+@api_view(["PATCH", "DELETE"])
+@authentication_classes(API_AUTH)
+@permission_classes([IsPemilik | IsPetugas])
+def kelola_unsur_hara(request, pengukuran_id):
+    pengukuran = get_object_or_404(
+        NutrientMeasurement.objects.select_related(
+            "hasil__lahan", "hasil__pesanan",
+        ),
+        pk=pengukuran_id,
+        hasil__in=hasil_yang_bisa_dibaca(request.user),
+    )
+    pastikan_boleh_mengelola(request.user, pengukuran.hasil)
+
+    if request.method == "DELETE":
+        pengukuran.delete()
+        return Response(status=204)
+
+    if not isinstance(request.data, Mapping):
+        raise serializers.ValidationError(
+            {"detail": "Kirim data pengukuran dalam bentuk objek JSON."}
+        )
+
+    form_awal = NutrientMeasurementForm(instance=pengukuran)
+    data = {
+        field: request.data.get(field, form_awal.initial.get(field))
+        for field in form_awal.fields
+    }
+    form = NutrientMeasurementForm(data=data, instance=pengukuran)
+    _validasi_form_pengukuran(form)
+
+    return Response(NutrientMeasurementSerializer(form.save()).data)

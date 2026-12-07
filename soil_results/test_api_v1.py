@@ -498,4 +498,70 @@ class HasilAPITests(APITestCase):
             HasilPemeriksaan.objects.filter(pk=self.mandiri.pk).exists()
         )
 
+    def test_pemilik_bisa_tambah_ubah_dan_hapus_pengukuran(self):
+        self.client.force_login(self.pemilik)
+        url_tambah = reverse(
+            "soil_results_api:tambah_unsur_hara",
+            args=[self.mandiri.pk],
+        )
+        response = self.client.post(
+            url_tambah,
+            {"nama_unsur": "Fosfor", "nilai": "12.5", "satuan": "mg/kg"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        pengukuran_id = response.data["id"]
+        url_kelola = reverse(
+            "soil_results_api:kelola_unsur_hara",
+            args=[pengukuran_id],
+        )
+
+        response = self.client.patch(
+            url_kelola, {"nilai": "14"}, format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["nama_unsur"], "Fosfor")
+        self.assertEqual(response.data["satuan"], "mg/kg")
+        self.assertEqual(response.data["nilai"], "14.0000")
+
+        self.assertEqual(self.client.delete(url_kelola).status_code, 204)
+        self.assertFalse(
+            self.mandiri.nutrient_measurements.filter(pk=pengukuran_id).exists()
+        )
+
+    def test_pengukuran_milik_orang_lain_ditolak(self):
+        self.client.force_login(self.orang_lain)
+        pengukuran = self.mandiri.nutrient_measurements.get()
+        url = reverse(
+            "soil_results_api:kelola_unsur_hara",
+            args=[pengukuran.pk],
+        )
+
+        self.assertEqual(self.client.delete(url).status_code, 404)
+        self.assertTrue(
+            self.mandiri.nutrient_measurements.filter(pk=pengukuran.pk).exists()
+        )
+
+    def test_petugas_hanya_bisa_menambah_pengukuran_selama_draf(self):
+        self.client.force_login(self.petugas)
+        url = reverse(
+            "soil_results_api:tambah_unsur_hara",
+            args=[self.draf.pk],
+        )
+        data = {"nama_unsur": "Kalium", "nilai": "0.32", "satuan": "cmol(+)/kg"}
+
+        respons = self.client.post(url, {**data, "nilai": "-1"}, format="json")
+        self.assertEqual(respons.status_code, 400)
+        self.assertIn("nilai", respons.data)
+
+        respons = self.client.post(url, data, format="json")
+        self.assertEqual(respons.status_code, 201, respons.data)
+
+        self.draf.status_hasil = "final"
+        self.draf.save(update_fields=["status_hasil"])
+
+        respons = self.client.post(url, data, format="json")
+        self.assertEqual(respons.status_code, 403)
+        self.assertEqual(self.draf.nutrient_measurements.count(), 1)
+
     
