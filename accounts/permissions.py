@@ -13,12 +13,16 @@ Peran sama kayak di web: pemilik dan petugas dibedain lewat kolom `role`, admin 
 Permission di sini cuma ngecek peran. Ngecek "ini data punya dia bukan" tetap tugas view
 (filter queryset pakai request.user, data orang lain dibalas 404).
 """
-from rest_framework.authentication import SessionAuthentication
+from rest_framework.authentication import SessionAuthentication, TokenAuthentication
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
-# Sementara cuma sesi login web, kayak Tutorial 07, jadi endpoint bisa dicoba lewat Browsable API
-# setelah login di web. Login dari HP (issue 14) nanti nambahin caranya di daftar ini.
-API_AUTH = [SessionAuthentication]
+# Dua cara login:
+# - Sesi web (kayak Tutorial 07), biar endpoint tetap bisa dicoba lewat Browsable API habis login di web.
+# - Token buat HP, dikirim di header `Authorization: Token <token>`. Token-nya didapet dari
+#   /api/v1/auth/login/ atau /api/v1/auth/register/. HP nggak bisa pakai sesi, soalnya POST dari
+#   Flutter ditolak cek CSRF di PWS (nggak ada header Referer).
+# Sesi ditaruh duluan biar request tanpa login tetap dibalas 403 kayak sebelumnya.
+API_AUTH = [SessionAuthentication, TokenAuthentication]
 
 
 def _login(request):
