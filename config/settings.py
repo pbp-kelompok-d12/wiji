@@ -48,6 +48,8 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     # API buat aplikasi mobile (Django REST Framework, pola Tutorial 07) sama izin CORS-nya
     'rest_framework',
+    # Token login buat HP. Tabelnya dibikin otomatis pas `migrate`.
+    'rest_framework.authtoken',
     'corsheaders',
     'accounts',
     'core',
