@@ -644,6 +644,7 @@ class HasilAPITests(APITestCase):
         pesanan_id = self.draf.pesanan_id
         self.draf.delete()
         url = reverse("soil_results_api:simpan_draf_petugas", args=[pesanan_id])
+        self.assertEqual(self.client.get(url).status_code, 204)
 
         response = self.client.post(
             url,
@@ -659,6 +660,11 @@ class HasilAPITests(APITestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["id"], hasil_id)
         self.assertEqual(response.data["ph"], "6.50")
+        self.assertEqual(response.data["tekstur"], "Lempung")
+
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["id"], hasil_id)
         self.assertEqual(response.data["tekstur"], "Lempung")
 
         self.client.force_login(self.pemilik)

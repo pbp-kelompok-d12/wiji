@@ -368,12 +368,12 @@ def kelola_kontaminan(request, temuan_id):
     temuan = _simpan_temuan_kontaminan(form)
     return Response(ContaminantFindingSerializer(temuan).data)
 
-@api_view(["POST"])
+@api_view(["GET","POST"])
 @authentication_classes(API_AUTH)
 @permission_classes([IsPetugas])
 @transaction.atomic
 def simpan_draf_petugas(request, pesanan_id):
-    if not isinstance(request.data, Mapping):
+    if request.method == "POST" and not isinstance(request.data, Mapping):
         raise serializers.ValidationError(
             {"detail": "Kirim data draf dalam bentuk objek JSON."}
         )
@@ -398,6 +398,21 @@ def simpan_draf_petugas(request, pesanan_id):
         pesanan=pesanan,
     ).first()
     baru = hasil is None
+
+    if request.method == "GET":
+        if baru:
+            return Response(status=204)
+
+        if hasil.asal != HasilPemeriksaan.Asal.WIJI:
+            raise PermissionDenied("Hasil ini tidak dapat dibuka sebagai draf Wiji.")
+
+        hasil.pesanan = pesanan
+        pastikan_boleh_mengelola(request.user, hasil)
+        return Response(
+            DetailHasilPemeriksaanSerializer(
+                hasil, context={"request": request},
+            ).data,
+        )
 
     if baru:
         hasil = HasilPemeriksaan(
