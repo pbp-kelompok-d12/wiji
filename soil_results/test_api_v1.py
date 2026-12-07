@@ -421,3 +421,36 @@ class HasilAPITests(APITestCase):
         self.assertEqual(
             HasilPemeriksaan.objects.count(), jumlah_awal,
         )
+
+    def test_pilihan_lahan_hanya_milik_sendiri_dan_aktif(self):
+        self.client.force_login(self.pemilik)
+
+        Lahan.objects.create(
+            owner=self.pemilik,
+            nama="Lahan arsip",
+            diarsipkan=True,
+        )
+        lahan_baru = Lahan.objects.create(
+            owner=self.pemilik,
+            nama="Lahan tanpa hasil",
+        )
+
+        response = self.client.get(
+            reverse("soil_results_api:pilihan_lahan"),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertCountEqual(
+            [item["id"] for item in response.json()],
+            [str(self.lahan.pk), str(lahan_baru.pk)],
+        )
+
+    def test_pilihan_lahan_menolak_tamu_dan_petugas(self):
+        url = reverse("soil_results_api:pilihan_lahan")
+
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 403)
+
+        self.client.force_login(self.petugas)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 403)

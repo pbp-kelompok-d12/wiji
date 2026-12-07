@@ -15,4 +15,9 @@ urlpatterns = [
         api_views.detail_hasil,
         name="detail_hasil",
     ),
+    path(
+        "hasil/pilihan-lahan/",
+        api_views.pilihan_lahan,
+        name="pilihan_lahan",
+    ),
 ]

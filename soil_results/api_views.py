@@ -127,3 +127,21 @@ def detail_hasil(request, hasil_id):
 
     serializer = DetailHasilPemeriksaanSerializer(hasil)
     return Response(serializer.data)
+
+
+@api_view(["GET"])
+@authentication_classes(API_AUTH)
+@permission_classes([IsPemilik])
+def pilihan_lahan(request):
+    lahan_list = Lahan.objects.filter(
+        owner=request.user,
+        diarsipkan=False,
+    ).order_by("nama", "pk")
+
+    return Response([
+        {
+            "id": str(lahan.pk),
+            "nama": lahan.nama or "Lahan tanpa nama",
+        }
+        for lahan in lahan_list
+    ])
