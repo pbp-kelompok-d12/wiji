@@ -96,6 +96,12 @@ class LandApiV1Tests(TestCase):
         }, format='json')
 
         self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data['tujuan'], [{
+            'id': self.goal.pk,
+            'nama': 'Pemulihan tanah',
+            'slug': 'pemulihan-tanah',
+            'deskripsi': '',
+        }])
         land_id = response.data['id']
 
         update = self.client.patch(f'/api/v1/lahan/{land_id}/', {
@@ -134,8 +140,21 @@ class LandApiV1Tests(TestCase):
         archived_list = self.client.get('/api/v1/lahan/', {'status': 'archived'}).data
 
         self.assertTrue(any(item['id'] == str(self.lahan.pk) for item in active))
+        self.assertTrue(any(item['id'] == str(draft.pk) for item in active))
+        self.assertFalse(any(item['id'] == str(archived.pk) for item in active))
         self.assertTrue(any(item['id'] == str(draft.pk) for item in draft_list))
         self.assertTrue(any(item['id'] == str(archived.pk) for item in archived_list))
+
+    def test_pencarian_lahan_mencakup_nama_dan_alamat(self):
+        self.login_owner()
+
+        response = self.client.get('/api/v1/lahan/', {
+            'status': 'active',
+            'q': 'Dramaga',
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(str(self.lahan.pk), [item['id'] for item in response.data])
 
     def test_arsip_dan_pulihkan_lahan(self):
         self.login_owner()

@@ -10,6 +10,16 @@ class TujuanPengelolaanSerializer(serializers.ModelSerializer):
         fields = ['id', 'nama', 'slug', 'deskripsi']
 
 
+class TujuanLahanRelatedField(serializers.PrimaryKeyRelatedField):
+    def to_representation(self, value):
+        return {
+            'id': value.pk,
+            'nama': value.nama,
+            'slug': value.slug,
+            'deskripsi': value.deskripsi,
+        }
+
+
 class CariLokasiQuerySerializer(serializers.Serializer):
     q = serializers.CharField(min_length=3, max_length=200, trim_whitespace=True)
 
@@ -30,7 +40,7 @@ class KoordinatQuerySerializer(serializers.Serializer):
 
 
 class LahanSerializer(serializers.ModelSerializer):
-    tujuan = serializers.PrimaryKeyRelatedField(
+    tujuan = TujuanLahanRelatedField(
         many=True,
         queryset=ManagementGoal.objects.filter(aktif=True),
         required=False,

@@ -53,7 +53,7 @@ def daftar_lahan(request):
     lahan = _lahan_pemilik(request)
     status_filter = request.query_params.get('status', '').strip()
     if status_filter == 'active':
-        lahan = lahan.filter(diarsipkan=False).exclude(_draf_filter())
+        lahan = lahan.filter(diarsipkan=False)
     elif status_filter == 'archived':
         lahan = lahan.filter(diarsipkan=True)
     elif status_filter == 'draft':
@@ -61,7 +61,9 @@ def daftar_lahan(request):
 
     query = request.query_params.get('q', '').strip()
     if query:
-        lahan = lahan.filter(nama__icontains=query)
+        lahan = lahan.filter(
+            Q(nama__icontains=query) | Q(alamat__icontains=query),
+        )
     return Response(LahanSerializer(lahan, many=True, context={'request': request}).data)
 
 
