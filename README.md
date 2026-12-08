@@ -108,6 +108,22 @@ Semuanya hanya baca (GET) kecuali yang tertulis lain. Yang butuh login memakai s
 | Rekomendasi | `/rekomendasi/api/lahan/<id>/rekomendasi/?hasil=<id>&tujuan=<id>` | Pemilik, menghitung tanpa menyimpan |
 | Rekomendasi | `/rekomendasi/api/lahan/<id>/hasil/` | Pemilik |
 
+## Endpoint DRF untuk Mobile
+
+Endpoint berikut memakai token dari `/api/v1/auth/login/` atau sesi web. OpenStreetMap tiles
+ditampilkan langsung oleh aplikasi mobile; endpoint Wiji memakai Nominatim untuk pencarian dan
+reverse geocoding saat pengguna memilih titik pada peta.
+
+| Method | Endpoint | Fungsi |
+|---|---|---|
+| GET | `/api/v1/lokasi/cari/?q=<alamat>` | Cari alamat/tempat lewat OpenStreetMap Nominatim |
+| GET | `/api/v1/lokasi/reverse/?lat=<lat>&lon=<lon>` | Ubah titik yang dipilih pada peta menjadi alamat |
+| GET | `/api/v1/lokasi/cuaca-iklim/?lat=<lat>&lon=<lon>` | Ambil cuaca Open-Meteo (`data_lingkungan`) dan curah hujan historis NASA POWER (`iklim_historis`) untuk titik tersebut |
+| GET | `/api/v1/tujuan-pengelolaan/` | Daftar tujuan pengelolaan aktif untuk form lahan |
+
+Kalau layanan cuaca atau iklim sedang tidak tersedia, endpoint tetap mengembalikan status
+`unavailable` dari layanan terkait, tanpa membuat data pengganti.
+
 ## Fitur Bersama
 
 Autentikasi dengan peran (pemilik, petugas, admin), dashboard sesuai peran, tampilan responsif sampai lebar HP, filter dan pencarian dengan HTMX, integrasi API, halaman error 403, 404, dan 500, serta endpoint JSON.
