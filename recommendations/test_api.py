@@ -600,10 +600,16 @@ class ModuleEAPITests(APITestCase):
 
     def test_create_rejects_unrecommended_plant_and_invalid_amounts(self):
         unlisted = self.create_plant("Tanaman lain")
+        unlisted.tersedia_di_indonesia = False
+        unlisted.save(update_fields=["tersedia_di_indonesia"])
         self.lahan.luas_m2 = Decimal("100.00")
         self.lahan.save(update_fields=["luas_m2"])
         self.authenticate_as(self.owner)
 
+        recommendation = self.client.get(
+            self.recommendation_url,
+            self.recommendation_params(),
+        )
         unlisted_response = self.client.post(
             self.plan_list_url,
             self.payload_rencana(tanaman=unlisted.pk),
@@ -620,6 +626,14 @@ class ModuleEAPITests(APITestCase):
             format="json",
         )
 
+        self.assertEqual(recommendation.status_code, 200)
+        self.assertNotIn(
+            unlisted.pk,
+            [
+                candidate["tanaman"]["id"]
+                for candidate in recommendation.json()["rekomendasi"]
+            ],
+        )
         self.assertEqual(unlisted_response.status_code, 400)
         self.assertEqual(invalid_amounts.status_code, 400)
         self.assertEqual(area_over_land.status_code, 400)
