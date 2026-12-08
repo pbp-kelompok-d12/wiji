@@ -1,10 +1,14 @@
-"""Endpoint DRF Modul D (katalog tanaman) di bawah /api/v1/.
+"""Endpoint DRF Modul D (katalog tanaman) di bawah /api/v1/."""
+from django.urls import path
 
-Diisi Yosua, issue 06. Daftar endpoint-nya ada di docs/WORK-PLAN.md repo wiji-mobile.
-View-nya taruh di api_views.py, serializer di serializers.py, terus daftarin di sini.
-"""
+from . import api_views
+
 app_name = 'core_api'
 
 urlpatterns = [
-    # Contoh: path('lahan/', api_views.daftar_lahan, name='daftar'),
+    path('tanaman/', api_views.daftar_tanaman_api, name='tanaman_list'),
+    path('tanaman/<int:pk>/', api_views.detail_tanaman_api, name='tanaman_detail'),
+    path('tanaman/<int:pk>/arsip/', api_views.arsip_tanaman_api, name='tanaman_arsip'),
+    path('tanaman/<int:pk>/pulihkan/', api_views.pulihkan_tanaman_api, name='tanaman_pulihkan'),
+    path('jenis-kontaminan/', api_views.daftar_jenis_kontaminan_api, name='jenis_kontaminan_list'),
 ]
