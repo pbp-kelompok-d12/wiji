@@ -1,17 +1,24 @@
-from urllib.error import HTTPError, URLError
+from types import SimpleNamespace
 
-from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.permissions import API_AUTH, IsPemilik
 
 from .models import Lahan, ManagementGoal
-from .serializers import LahanSerializer, TujuanPengelolaanSerializer
+from .serializers import (
+    CariLokasiQuerySerializer,
+    KoordinatQuerySerializer,
+    LahanSerializer,
+    TujuanPengelolaanSerializer,
+)
+from .environment import fetch_environmental_data
+from .nasa_power import fetch_climate_data
 from .services import nominatim
 
 
@@ -155,21 +162,30 @@ def hapus_lahan(request, pk):
 
 @api_view(['GET'])
 @authentication_classes(API_AUTH)
-@permission_classes([IsPemilik])
+@permission_classes([IsAuthenticated])
 def cari_lokasi(request):
-    query = request.query_params.get('q', '').strip()
-    if len(query) < 3:
-        raise ValidationError({'detail': 'Kata kunci minimal 3 karakter.'})
+    serializer = CariLokasiQuerySerializer(data=request.query_params)
+    serializer.is_valid(raise_exception=True)
     try:
         data = nominatim('search', {
-            'q': query,
+            'q': serializer.validated_data['q'],
             'addressdetails': 1,
             'limit': 5,
             'countrycodes': 'id',
         })
-    except (HTTPError, URLError, TimeoutError, DjangoValidationError):
+    except (OSError, TimeoutError, ValueError):
         return Response(
             {'detail': 'Layanan pencarian lokasi sedang tidak tersedia.'},
+            status=status.HTTP_502_BAD_GATEWAY,
+        )
+    if not isinstance(data, list):
+        return Response(
+            {'detail': 'Respons pencarian lokasi tidak valid.'},
+            status=status.HTTP_502_BAD_GATEWAY,
+        )
+    if any(not isinstance(item, dict) for item in data):
+        return Response(
+            {'detail': 'Respons pencarian lokasi tidak valid.'},
             status=status.HTTP_502_BAD_GATEWAY,
         )
     return Response([
@@ -185,28 +201,47 @@ def cari_lokasi(request):
 
 @api_view(['GET'])
 @authentication_classes(API_AUTH)
-@permission_classes([IsPemilik])
+@permission_classes([IsAuthenticated])
 def reverse_lokasi(request):
-    try:
-        latitude = float(request.query_params.get('lat', ''))
-        longitude = float(request.query_params.get('lon', ''))
-    except (TypeError, ValueError):
-        raise ValidationError({'detail': 'Koordinat tidak valid.'})
-    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
-        raise ValidationError({'detail': 'Koordinat di luar jangkauan.'})
+    serializer = KoordinatQuerySerializer(data=request.query_params)
+    serializer.is_valid(raise_exception=True)
+    latitude = float(serializer.validated_data['lat'])
+    longitude = float(serializer.validated_data['lon'])
     try:
         data = nominatim('reverse', {
             'lat': latitude,
             'lon': longitude,
             'zoom': 18,
         })
-    except (HTTPError, URLError, TimeoutError, DjangoValidationError):
+    except (OSError, TimeoutError, ValueError):
         return Response(
             {'detail': 'Layanan pencarian lokasi sedang tidak tersedia.'},
+            status=status.HTTP_502_BAD_GATEWAY,
+        )
+    if not isinstance(data, dict):
+        return Response(
+            {'detail': 'Respons alamat lokasi tidak valid.'},
             status=status.HTTP_502_BAD_GATEWAY,
         )
     return Response({
         'display_name': data.get('display_name', ''),
         'lat': data.get('lat', latitude),
         'lon': data.get('lon', longitude),
+    })
+
+
+@api_view(['GET'])
+@authentication_classes(API_AUTH)
+@permission_classes([IsAuthenticated])
+def cuaca_iklim_lokasi(request):
+    serializer = KoordinatQuerySerializer(data=request.query_params)
+    serializer.is_valid(raise_exception=True)
+    latitude = float(serializer.validated_data['lat'])
+    longitude = float(serializer.validated_data['lon'])
+    lokasi = SimpleNamespace(latitude=latitude, longitude=longitude)
+    return Response({
+        'lat': latitude,
+        'lon': longitude,
+        'data_lingkungan': fetch_environmental_data(lokasi),
+        'iklim_historis': fetch_climate_data(lokasi),
     })

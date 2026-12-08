@@ -10,6 +10,25 @@ class TujuanPengelolaanSerializer(serializers.ModelSerializer):
         fields = ['id', 'nama', 'slug', 'deskripsi']
 
 
+class CariLokasiQuerySerializer(serializers.Serializer):
+    q = serializers.CharField(min_length=3, max_length=200, trim_whitespace=True)
+
+
+class KoordinatQuerySerializer(serializers.Serializer):
+    lat = serializers.DecimalField(
+        max_digits=11,
+        decimal_places=8,
+        min_value=-90,
+        max_value=90,
+    )
+    lon = serializers.DecimalField(
+        max_digits=11,
+        decimal_places=8,
+        min_value=-180,
+        max_value=180,
+    )
+
+
 class LahanSerializer(serializers.ModelSerializer):
     tujuan = serializers.PrimaryKeyRelatedField(
         many=True,
