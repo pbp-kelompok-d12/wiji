@@ -21,6 +21,59 @@ class ManagementPlanFilterSerializer(serializers.Serializer):
     )
 
 
+class ManagementPlanCreateSerializer(serializers.Serializer):
+    """Input untuk menyimpan kandidat rekomendasi sebagai rencana."""
+
+    lahan = serializers.UUIDField()
+    hasil = serializers.IntegerField(min_value=1)
+    tujuan = serializers.IntegerField(min_value=1)
+    tanaman = serializers.IntegerField(min_value=1)
+    luas_tanam_m2 = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        min_value=Decimal("0.01"),
+        required=False,
+        allow_null=True,
+    )
+    jumlah_bibit = serializers.IntegerField(
+        min_value=1,
+        required=False,
+        allow_null=True,
+    )
+    tanggal_tanam = serializers.DateField(required=False, allow_null=True)
+    catatan = serializers.CharField(required=False, allow_blank=True)
+
+
+class ManagementPlanUpdateSerializer(serializers.Serializer):
+    """Field rencana yang boleh diubah tanpa mengganti snapshot rekomendasi."""
+
+    luas_tanam_m2 = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        min_value=Decimal("0.01"),
+        required=False,
+        allow_null=True,
+    )
+    jumlah_bibit = serializers.IntegerField(
+        min_value=1,
+        required=False,
+        allow_null=True,
+    )
+    tanggal_tanam = serializers.DateField(required=False, allow_null=True)
+    catatan = serializers.CharField(required=False, allow_blank=True)
+    status = serializers.ChoiceField(
+        choices=ManagementPlan.Status.choices,
+        required=False,
+    )
+
+    def validate(self, attrs):
+        if not attrs:
+            raise serializers.ValidationError(
+                "Kirim setidaknya satu informasi yang ingin diperbarui."
+            )
+        return attrs
+
+
 class PlantSerializer(serializers.ModelSerializer):
     class Meta:
         model = Tanaman
@@ -41,7 +94,7 @@ class PlantSerializer(serializers.ModelSerializer):
 class LandSummarySerializer(serializers.ModelSerializer):
     class Meta:
         model = Lahan
-        fields = ("id", "nama")
+        fields = ("id", "nama", "luas_m2")
 
 
 class GoalSummarySerializer(serializers.ModelSerializer):

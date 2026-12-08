@@ -403,12 +403,18 @@ class ModuleEAPITests(APITestCase):
         self.assertEqual(invalid_filter.status_code, 400)
         self.assert_private_no_store(all_response)
 
-    def test_plan_list_only_allows_get(self):
+    def test_plan_list_validates_post_and_rejects_put(self):
         self.authenticate_as(self.owner)
 
-        response = self.client.post(self.plan_list_url, {}, format="json")
+        invalid_create = self.client.post(
+            self.plan_list_url,
+            {},
+            format="json",
+        )
+        put = self.client.put(self.plan_list_url, {}, format="json")
 
-        self.assertEqual(response.status_code, 405)
+        self.assertEqual(invalid_create.status_code, 400)
+        self.assertEqual(put.status_code, 405)
 
     def test_owner_can_retrieve_plan_details_and_related_information(self):
         plan = self.create_plan()
@@ -466,7 +472,7 @@ class ModuleEAPITests(APITestCase):
         self.assertEqual(unauthenticated.status_code, 403)
         self.assertEqual(officer.status_code, 403)
 
-    def test_plan_detail_only_allows_get(self):
+    def test_plan_detail_rejects_put(self):
         plan = self.create_plan()
         self.authenticate_as(self.owner)
         url = reverse(
@@ -474,11 +480,279 @@ class ModuleEAPITests(APITestCase):
             kwargs={"pk": plan.pk},
         )
 
-        patch_response = self.client.patch(url, {"catatan": "Ubah"}, format="json")
-        delete_response = self.client.delete(url)
+        response = self.client.put(url, {"catatan": "Ubah"}, format="json")
 
-        self.assertEqual(patch_response.status_code, 405)
-        self.assertEqual(delete_response.status_code, 405)
+        self.assertEqual(response.status_code, 405)
+
+    def payload_rencana(self, **overrides):
+        payload = {
+            "lahan": str(self.lahan.pk),
+            "hasil": self.hasil.pk,
+            "tujuan": self.tujuan.pk,
+            "tanaman": self.tanaman.pk,
+            "jumlah_bibit": 40,
+            "luas_tanam_m2": "100.00",
+            "tanggal_tanam": "2027-01-15",
+            "catatan": "Rencana dari aplikasi mobile.",
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_owner_can_create_plan_from_recomputed_recommendation(self):
+        self.authenticate_as(self.owner)
+
+        response = self.client.post(
+            self.plan_list_url,
+            self.payload_rencana(),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(ManagementPlan.objects.count(), 1)
+        self.assertEqual(RecommendationSnapshot.objects.count(), 1)
+        payload = response.json()
+        self.assertEqual(payload["lahan"]["id"], str(self.lahan.pk))
+        self.assertEqual(payload["rekomendasi"]["tanaman"]["id"], self.tanaman.pk)
+        self.assertEqual(payload["rekomendasi"]["skor"], 90)
+        self.assertEqual(payload["jumlah_bibit"], 40)
+        self.assertEqual(payload["status"], ManagementPlan.Status.DIRENCANAKAN)
+
+    def test_create_rejects_foreign_land_and_mismatched_inspection(self):
+        foreign_land = Lahan.objects.create(
+            owner=self.other_owner,
+            nama="Lahan pemilik lain",
+        )
+        foreign_result = HasilPemeriksaan.objects.create(
+            lahan=foreign_land,
+            dibuat_oleh=self.other_owner,
+            tanggal_pemeriksaan=date(2026, 1, 8),
+            ph=Decimal("6.20"),
+            kelembapan=Decimal("40.00"),
+        )
+        self.authenticate_as(self.owner)
+
+        foreign_land_response = self.client.post(
+            self.plan_list_url,
+            self.payload_rencana(lahan=str(foreign_land.pk)),
+            format="json",
+        )
+        mismatch_response = self.client.post(
+            self.plan_list_url,
+            self.payload_rencana(hasil=foreign_result.pk),
+            format="json",
+        )
+
+        self.assertEqual(foreign_land_response.status_code, 404)
+        self.assertEqual(mismatch_response.status_code, 400)
+        self.assertEqual(ManagementPlan.objects.count(), 0)
+        self.assertEqual(RecommendationSnapshot.objects.count(), 0)
+
+    def test_create_rejects_inactive_goal_and_incomplete_soil(self):
+        self.authenticate_as(self.owner)
+        self.tujuan.aktif = False
+        self.tujuan.save(update_fields=["aktif"])
+        inactive_goal = self.client.post(
+            self.plan_list_url,
+            self.payload_rencana(),
+            format="json",
+        )
+        self.tujuan.aktif = True
+        self.tujuan.save(update_fields=["aktif"])
+
+        self.hasil.ph = None
+        self.hasil.kelembapan = None
+        self.hasil.save(update_fields=["ph", "kelembapan"])
+        incomplete_soil = self.client.post(
+            self.plan_list_url,
+            self.payload_rencana(),
+            format="json",
+        )
+
+        self.assertEqual(inactive_goal.status_code, 400)
+        self.assertEqual(incomplete_soil.status_code, 400)
+        self.assertEqual(ManagementPlan.objects.count(), 0)
+
+    def test_high_risk_inspection_blocks_recommendation_and_plan_creation(self):
+        kontaminan = self.hasil.contaminant_findings.get()
+        kontaminan.status = ContaminantFinding.Status.TERDETEKSI
+        kontaminan.nilai = Decimal("380")
+        kontaminan.satuan = ContaminantFinding.Satuan.MG_KG
+        kontaminan.save()
+        self.authenticate_as(self.owner)
+
+        warning = self.client.get(
+            self.recommendation_url,
+            self.recommendation_params(),
+        )
+        create = self.client.post(
+            self.plan_list_url,
+            self.payload_rencana(),
+            format="json",
+        )
+
+        self.assertEqual(warning.status_code, 200)
+        self.assertTrue(warning.json()["risiko_tinggi"])
+        self.assertEqual(warning.json()["rekomendasi"], [])
+        self.assertEqual(create.status_code, 409)
+        self.assertTrue(create.json()["risiko_tinggi"])
+        self.assertEqual(ManagementPlan.objects.count(), 0)
+        self.assertEqual(RecommendationSnapshot.objects.count(), 0)
+
+    def test_create_rejects_unrecommended_plant_and_invalid_amounts(self):
+        unlisted = self.create_plant("Tanaman lain")
+        unlisted.tersedia_di_indonesia = False
+        unlisted.save(update_fields=["tersedia_di_indonesia"])
+        self.lahan.luas_m2 = Decimal("100.00")
+        self.lahan.save(update_fields=["luas_m2"])
+        self.authenticate_as(self.owner)
+
+        recommendation = self.client.get(
+            self.recommendation_url,
+            self.recommendation_params(),
+        )
+        unlisted_response = self.client.post(
+            self.plan_list_url,
+            self.payload_rencana(tanaman=unlisted.pk),
+            format="json",
+        )
+        invalid_amounts = self.client.post(
+            self.plan_list_url,
+            self.payload_rencana(jumlah_bibit=0, luas_tanam_m2="-1"),
+            format="json",
+        )
+        area_over_land = self.client.post(
+            self.plan_list_url,
+            self.payload_rencana(luas_tanam_m2="100.01"),
+            format="json",
+        )
+
+        self.assertEqual(recommendation.status_code, 200)
+        self.assertNotIn(
+            unlisted.pk,
+            [
+                candidate["tanaman"]["id"]
+                for candidate in recommendation.json()["rekomendasi"]
+            ],
+        )
+        self.assertEqual(unlisted_response.status_code, 400)
+        self.assertEqual(invalid_amounts.status_code, 400)
+        self.assertEqual(area_over_land.status_code, 400)
+        self.assertEqual(ManagementPlan.objects.count(), 0)
+
+    def test_plan_update_edits_permitted_fields_and_moves_status_forward(self):
+        plan = self.create_plan()
+        recommendation_id = plan.rekomendasi_id
+        self.authenticate_as(self.owner)
+        url = reverse(
+            "recommendations_api:detail_rencana",
+            kwargs={"pk": plan.pk},
+        )
+
+        response = self.client.patch(
+            url,
+            {
+                "luas_tanam_m2": "125.50",
+                "jumlah_bibit": 75,
+                "tanggal_tanam": "2027-02-01",
+                "catatan": "Disesuaikan setelah pengukuran.",
+                "status": ManagementPlan.Status.BERJALAN,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        plan.refresh_from_db()
+        self.assertEqual(plan.luas_tanam_m2, Decimal("125.50"))
+        self.assertEqual(plan.jumlah_bibit, 75)
+        self.assertEqual(plan.tanggal_tanam, date(2027, 2, 1))
+        self.assertEqual(plan.status, ManagementPlan.Status.BERJALAN)
+        self.assertEqual(plan.rekomendasi_id, recommendation_id)
+
+    def test_plan_update_rejects_invalid_amounts_and_backward_status(self):
+        plan = self.create_plan(status=ManagementPlan.Status.BERJALAN)
+        self.lahan.luas_m2 = Decimal("100.00")
+        self.lahan.save(update_fields=["luas_m2"])
+        self.authenticate_as(self.owner)
+        url = reverse(
+            "recommendations_api:detail_rencana",
+            kwargs={"pk": plan.pk},
+        )
+
+        invalid_amount = self.client.patch(
+            url,
+            {"jumlah_bibit": 0},
+            format="json",
+        )
+        backward = self.client.patch(
+            url,
+            {"status": ManagementPlan.Status.DIRENCANAKAN},
+            format="json",
+        )
+        area_over_land = self.client.patch(
+            url,
+            {"luas_tanam_m2": "100.01"},
+            format="json",
+        )
+
+        self.assertEqual(invalid_amount.status_code, 400)
+        self.assertEqual(backward.status_code, 409)
+        self.assertEqual(area_over_land.status_code, 400)
+        plan.refresh_from_db()
+        self.assertEqual(plan.status, ManagementPlan.Status.BERJALAN)
+
+    def test_completed_plan_is_read_only_and_can_be_deleted(self):
+        plan = self.create_plan(status=ManagementPlan.Status.SELESAI)
+        snapshot_id = plan.rekomendasi_id
+        self.authenticate_as(self.owner)
+        url = reverse(
+            "recommendations_api:detail_rencana",
+            kwargs={"pk": plan.pk},
+        )
+
+        update = self.client.patch(url, {"catatan": "Ubah"}, format="json")
+        delete = self.client.delete(url)
+
+        self.assertEqual(update.status_code, 409)
+        self.assertEqual(delete.status_code, 204)
+        self.assertFalse(ManagementPlan.objects.filter(pk=plan.pk).exists())
+        self.assertFalse(
+            RecommendationSnapshot.objects.filter(pk=snapshot_id).exists()
+        )
+
+    def test_other_owner_cannot_update_or_delete_plan(self):
+        plan = self.create_plan(owner=self.other_owner)
+        self.authenticate_as(self.owner)
+        url = reverse(
+            "recommendations_api:detail_rencana",
+            kwargs={"pk": plan.pk},
+        )
+
+        update = self.client.patch(url, {"catatan": "Ubah"}, format="json")
+        delete = self.client.delete(url)
+
+        self.assertEqual(update.status_code, 404)
+        self.assertEqual(delete.status_code, 404)
+
+    def test_plan_mutations_require_authenticated_owner(self):
+        plan = self.create_plan()
+        url = reverse(
+            "recommendations_api:detail_rencana",
+            kwargs={"pk": plan.pk},
+        )
+        unauthenticated = self.client.patch(
+            url,
+            {"catatan": "Ubah"},
+            format="json",
+        )
+        self.authenticate_as(self.officer)
+        officer_create = self.client.post(
+            self.plan_list_url,
+            self.payload_rencana(),
+            format="json",
+        )
+
+        self.assertEqual(unauthenticated.status_code, 403)
+        self.assertEqual(officer_create.status_code, 403)
 
     def assert_private_no_store(self, response):
         self.assertIn("private", response["Cache-Control"])
