@@ -399,7 +399,8 @@ def _ringkas_temuan(temuan_terdeteksi):
     return "; ".join(bagian)
 
 
-def assess_soil_risk(hasil_pemeriksaan):    """
+def assess_soil_risk(hasil_pemeriksaan):
+    """
     Periksa apakah data kontaminan cukup untuk melanjutkan
     rekomendasi otomatis.
 
@@ -442,7 +443,8 @@ def assess_soil_risk(hasil_pemeriksaan):    """
             ringkasan = _ringkas_temuan(temuan_terdeteksi)
         else:
             ringkasan = (
-                hasil_pemeriksaan.kontaminan                or hasil_pemeriksaan.catatan
+                hasil_pemeriksaan.kontaminan
+                or hasil_pemeriksaan.catatan
                 or "Hasil pemeriksaan ditandai sebagai risiko tinggi."
             )
 
@@ -464,7 +466,8 @@ def assess_soil_risk(hasil_pemeriksaan):    """
         ringkasan = _ringkas_temuan(temuan_terdeteksi)
 
         return {
-            "risiko_tinggi": True,            "temuan": ringkasan,
+            "risiko_tinggi": True,
+            "temuan": ringkasan,
             "sumber": sumber,
             "alasan": (
                 "Kontaminan terdeteksi pada hasil pemeriksaan. "
