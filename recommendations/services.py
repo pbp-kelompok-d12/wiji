@@ -377,6 +377,28 @@ def _get_supported_contaminant_capabilities(
     return list(kemampuan_by_id.values())
 
 
+def _angka(nilai):
+    """Decimal dari database disimpan 6 angka di belakang koma.
+
+    Biar nggak tampil "380.000000 mg/kg", nol di belakangnya dibuang dan titiknya
+    jadi koma: 380.000000 jadi "380", 0.250000 jadi "0,25".
+    """
+    return format(nilai.normalize(), "f").replace(".", ",")
+
+
+def _ringkas_temuan(temuan_terdeteksi):
+    """Gabungin temuan kontaminan jadi satu kalimat, misalnya "Timbal: 380 mg/kg"."""
+    bagian = []
+    for temuan in temuan_terdeteksi:
+        if temuan.nilai is None:
+            bagian.append(f"{temuan.kontaminan.nama}: nilai tidak dicatat")
+        else:
+            bagian.append(
+                f"{temuan.kontaminan.nama}: {_angka(temuan.nilai)} {temuan.satuan}"
+            )
+    return "; ".join(bagian)
+
+
 def assess_soil_risk(hasil_pemeriksaan):
     """
     Periksa apakah data kontaminan cukup untuk melanjutkan
@@ -418,11 +440,7 @@ def assess_soil_risk(hasil_pemeriksaan):
 
     if risiko_ditandai:
         if temuan_terdeteksi:
-            ringkasan = "; ".join(
-                f"{temuan.kontaminan.nama}: "
-                f"{temuan.nilai} {temuan.satuan}"
-                for temuan in temuan_terdeteksi
-            )
+            ringkasan = _ringkas_temuan(temuan_terdeteksi)
         else:
             ringkasan = (
                 hasil_pemeriksaan.kontaminan
@@ -445,11 +463,7 @@ def assess_soil_risk(hasil_pemeriksaan):
     # Kondisi 1: Ada kontaminan yang terdeteksi.
     # Kondisi 1: Ada kontaminan yang terdeteksi.
     if temuan_terdeteksi:
-        ringkasan = "; ".join(
-            f"{temuan.kontaminan.nama}: "
-            f"{temuan.nilai} {temuan.satuan}"
-            for temuan in temuan_terdeteksi
-        )
+        ringkasan = _ringkas_temuan(temuan_terdeteksi)
 
         return {
             "risiko_tinggi": True,

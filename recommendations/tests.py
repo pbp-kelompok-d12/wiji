@@ -610,6 +610,35 @@ class RecommendationScoringTests(TestCase):
         self.assertEqual(result["rekomendasi"], [])
         self.environment_mock.assert_not_called()
 
+    def test_detected_contaminant_value_is_shown_without_trailing_zeros(self):
+        # Di database nilainya 380.000000, yang tampil harus "380 mg/kg"
+        self.create_contaminant_finding()
+        self.result.kontaminan = ""
+        self.result.save()
+
+        result = calculate_recommendations(self.land, self.result, self.goal)
+
+        self.assertEqual(
+            result["temuan_risiko"]["temuan"],
+            "Timbal: 380 mg/kg",
+        )
+
+    def test_detected_contaminant_decimal_uses_comma(self):
+        self.create_contaminant_finding()
+        finding = self.result.contaminant_findings.get()
+        finding.nilai = Decimal("0.25")
+        finding.save()
+        self.result.kontaminan = ""
+        self.result.save()
+
+        result = calculate_recommendations(self.land, self.result, self.goal)
+
+        self.assertEqual(
+            result["temuan_risiko"]["temuan"],
+            "Timbal: 0,25 mg/kg",
+        )
+
+
 class OpenMeteoEnvironmentTests(TestCase):
     def setUp(self):
         self.land = SimpleNamespace(
